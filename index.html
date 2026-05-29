@@ -459,12 +459,12 @@
       </div>
     </div>
     <div class="field">
-      <label>Hauteur grille <span class="value" id="floor-y-val">-1.05</span></label>
-      <input type="range" id="floor-y" min="-3" max="1" step="0.05" value="-1.05">
+      <label>Hauteur grille <span class="value" id="floor-y-val">-1.95</span></label>
+      <input type="range" id="floor-y" min="-3" max="1" step="0.05" value="-1.95">
     </div>
     <div class="field">
-      <label>Échelle grille <span class="value" id="floor-scale-val">1.00×</span></label>
-      <input type="range" id="floor-scale" min="0.2" max="5" step="0.05" value="1">
+      <label>Échelle grille <span class="value" id="floor-scale-val">0.20×</span></label>
+      <input type="range" id="floor-scale" min="0.2" max="5" step="0.05" value="0.2">
     </div>
   </div>
 
@@ -677,12 +677,12 @@ function createFloorGrid() {
   const mat = new THREE.ShaderMaterial({
     extensions: { derivatives: true },
     uniforms: {
-      uMinor: { value: new THREE.Color(0x4a4a55) },
-      uMajor: { value: new THREE.Color(0x8a8a98) },
+      uMinor: { value: new THREE.Color(0x7a7a88) },
+      uMajor: { value: new THREE.Color(0xb4b4c0) },
       uFadeStart: { value: 2.5 },
       uFadeEnd: { value: 11.0 },
-      uOpacity: { value: 0.85 },
-      uScale: { value: 1.0 },
+      uOpacity: { value: 1.0 },
+      uScale: { value: 0.2 },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -717,7 +717,7 @@ function createFloorGrid() {
 
         // Major lines override minor
         vec3 color = mix(uMinor, uMajor, major);
-        float alpha = max(minor * 0.55, major) * uOpacity;
+        float alpha = max(minor * 0.8, major) * uOpacity;
 
         // Radial fade so the grid melts into the background
         float dist = length(p);
@@ -734,7 +734,7 @@ function createFloorGrid() {
   });
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = -1.05;
+  mesh.position.y = -1.95;
   mesh.name = 'floor-grid';
   mesh.renderOrder = -1;
   return mesh;
