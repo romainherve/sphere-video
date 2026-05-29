@@ -1,0 +1,1435 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sphere Video Viewer</title>
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --panel: rgba(20, 20, 22, 0.85);
+    --panel-border: rgba(255, 255, 255, 0.08);
+    --text: #e8e8e8;
+    --muted: #8a8a8a;
+    --accent: #6ee7b7;
+    --input-bg: rgba(255, 255, 255, 0.04);
+    --input-border: rgba(255, 255, 255, 0.1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  #canvas-container {
+    position: absolute;
+    inset: 0;
+    cursor: grab;
+  }
+  #canvas-container:active { cursor: grabbing; }
+
+  canvas { display: block; }
+
+  /* Drag overlay */
+  #drop-zone {
+    position: fixed;
+    inset: 0;
+    background: rgba(110, 231, 183, 0.08);
+    border: 3px dashed var(--accent);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    pointer-events: none;
+    font-size: 24px;
+    color: var(--accent);
+    font-weight: 500;
+  }
+  #drop-zone.active { display: flex; }
+
+  /* Empty state */
+  #empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+    color: var(--muted);
+    z-index: 5;
+  }
+  #empty-state.hidden { display: none; }
+  #empty-state h1 {
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 500;
+    margin-bottom: 8px;
+    letter-spacing: -0.01em;
+  }
+  #empty-state p { font-size: 14px; max-width: 400px; }
+  #empty-state .accent { color: var(--accent); }
+  #empty-state button {
+    pointer-events: auto;
+    margin-top: 20px;
+    padding: 10px 24px;
+    background: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #empty-state button:hover { opacity: 0.9; }
+
+  /* Control panel */
+  #panel {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 16px;
+    width: 280px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    z-index: 10;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+  }
+
+  #panel h2 {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  .section { margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--panel-border); }
+  .section:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+
+  .field { margin-bottom: 10px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+
+  select, input[type="text"], input[type="number"], input[type="file"] {
+    width: 100%;
+    padding: 6px 8px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-radius: 5px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--accent); }
+
+  input[type="range"] {
+    width: 100%;
+    -webkit-appearance: none;
+    height: 4px;
+    background: var(--input-bg);
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  .value { font-size: 11px; color: var(--muted); margin-left: 4px; min-width: 40px; text-align: right; }
+
+  button.btn {
+    width: 100%;
+    padding: 8px 12px;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-radius: 5px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button.btn:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.18); }
+  button.btn.primary {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 500;
+  }
+  button.btn.primary:hover { opacity: 0.9; background: var(--accent); }
+
+  .toggle-group { display: flex; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 5px; padding: 2px; }
+  .toggle-group button {
+    flex: 1;
+    padding: 5px 8px;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .toggle-group button.active { background: rgba(255,255,255,0.1); color: var(--text); }
+
+  /* Playback controls */
+  #playback {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 10px 16px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    z-index: 10;
+    display: none;
+    align-items: center;
+    gap: 12px;
+    min-width: 360px;
+  }
+  #playback.visible { display: flex; }
+  #playback button {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    cursor: pointer;
+    padding: 4px 8px;
+    font-size: 16px;
+  }
+  #playback .time {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    font-size: 11px;
+    min-width: 80px;
+  }
+  #playback input[type="range"] { flex: 1; min-width: 100px; }
+
+  /* Source preview */
+  #source-preview {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 10px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    z-index: 10;
+    display: none;
+  }
+  #source-preview.visible { display: block; }
+  #source-preview-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  #source-preview h2 {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  #source-preview-close {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0 4px;
+  }
+  #source-canvas {
+    display: block;
+    max-width: 200px;
+    max-height: 200px;
+    background: #000;
+    border-radius: 4px;
+  }
+  #source-meta {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Footer info */
+  #info {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    z-index: 10;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Hide file input */
+  #file-input { display: none; }
+
+  /* Capture flash */
+  #flash {
+    position: fixed;
+    inset: 0;
+    background: white;
+    z-index: 200;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.4s ease-out;
+  }
+  #flash.active { opacity: 0.8; transition: opacity 0.05s; }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="empty-state">
+  <h1>Sphere Video Viewer</h1>
+  <p>Glisse une vidéo ici, ou <span class="accent">clique pour en ouvrir une</span>.<br>
+  Pour visualiser des contenus prévus pour écrans sphériques.</p>
+  <button id="empty-btn">Ouvrir une vidéo</button>
+</div>
+
+<div id="drop-zone">Déposer la vidéo</div>
+
+<div id="panel">
+  <div class="section">
+    <h2>Vidéo</h2>
+    <div class="field">
+      <button class="btn" id="open-btn">Ouvrir un fichier vidéo…</button>
+    </div>
+    <div class="field" style="display:none;" id="filename-field">
+      <label>Fichier</label>
+      <div id="filename" style="font-size:12px;word-break:break-all;color:var(--text);">—</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Projection</h2>
+    <div class="field">
+      <label>Format source</label>
+      <div class="toggle-group" id="projection-toggle">
+        <button data-mode="equirect" class="active">Équirect.</button>
+        <button data-mode="fisheye">Fisheye</button>
+        <button data-mode="flat">Plat</button>
+        <button data-mode="wrap">Wrap</button>
+      </div>
+    </div>
+    <div class="field" id="fov-field" style="display:none;">
+      <label>Couverture (FOV) <span class="value" id="fov-val">180°</span></label>
+      <input type="range" id="fov" min="90" max="360" step="5" value="180">
+    </div>
+    <div class="field">
+      <label>Forme de l'écran</label>
+      <select id="screen-shape">
+        <option value="full">Sphère entière (360°)</option>
+        <option value="dome">Dôme haut (hémisphère)</option>
+        <option value="globe">Globe sur socle</option>
+        <option value="cylinder">Cylindre LED</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Recadrage source</h2>
+    <div class="field">
+      <label>Gauche <span class="value" id="crop-left-val">0%</span></label>
+      <input type="range" id="crop-left" min="0" max="0.5" step="0.005" value="0">
+    </div>
+    <div class="field">
+      <label>Droite <span class="value" id="crop-right-val">14%</span></label>
+      <input type="range" id="crop-right" min="0" max="0.5" step="0.005" value="0.14">
+    </div>
+    <div class="field">
+      <label>Haut <span class="value" id="crop-top-val">0%</span></label>
+      <input type="range" id="crop-top" min="0" max="0.5" step="0.005" value="0">
+    </div>
+    <div class="field">
+      <label>Bas <span class="value" id="crop-bottom-val">23%</span></label>
+      <input type="range" id="crop-bottom" min="0" max="0.5" step="0.005" value="0.23">
+    </div>
+    <div class="field">
+      <button class="btn" id="reset-crop">Réinitialiser le crop</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Ajustement</h2>
+    <div class="field">
+      <label>Décalage H <span class="value" id="offsetx-val">0.00</span></label>
+      <input type="range" id="offsetx" min="-1" max="1" step="0.01" value="0">
+    </div>
+    <div class="field">
+      <label>Décalage V <span class="value" id="offsety-val">0.00</span></label>
+      <input type="range" id="offsety" min="-1" max="1" step="0.01" value="0">
+    </div>
+    <div class="field">
+      <label>Étirement H <span class="value" id="scalex-val">1.00×</span></label>
+      <input type="range" id="scalex" min="0.1" max="5" step="0.05" value="1">
+    </div>
+    <div class="field">
+      <label>Étirement V <span class="value" id="scaley-val">1.00×</span></label>
+      <input type="range" id="scaley" min="0.1" max="5" step="0.05" value="1">
+    </div>
+    <div class="field">
+      <label>Rotation texture <span class="value" id="texrot-val">0°</span></label>
+      <input type="range" id="texrot" min="-180" max="180" step="1" value="0">
+    </div>
+    <div class="field">
+      <label>Traitement noir</label>
+      <div class="toggle-group" id="black-toggle">
+        <button data-mode="opaque" class="active">Opaque</button>
+        <button data-mode="transparent">Transparent</button>
+        <button data-mode="emissive">Émissif</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Seuil noir <span class="value" id="threshold-val">0.05</span></label>
+      <input type="range" id="threshold" min="0" max="0.5" step="0.01" value="0.05">
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Vue</h2>
+    <div class="field">
+      <label>Caméra</label>
+      <div class="toggle-group" id="camera-toggle">
+        <button data-cam="outside" class="active">Extérieure</button>
+        <button data-cam="inside">Intérieure</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Auto-rotation <span class="value" id="rot-val">0</span></label>
+      <input type="range" id="rotation" min="-2" max="2" step="0.1" value="0">
+    </div>
+    <div class="field">
+      <label>Arrière-plan</label>
+      <div class="toggle-group" id="bg-toggle">
+        <button data-bg="gradient" class="active">Gradient</button>
+        <button data-bg="dark">Sombre</button>
+        <button data-bg="grid">Grille</button>
+        <button data-bg="transparent">Transparent</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>LED Matrix</h2>
+    <div class="field">
+      <label>Activer</label>
+      <div class="toggle-group" id="led-toggle">
+        <button data-led="off">Off</button>
+        <button data-led="on" class="active">On</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Résolution (LEDs vert.) <span class="value" id="led-res-val">408</span></label>
+      <input type="range" id="led-res" min="24" max="500" step="4" value="408">
+    </div>
+    <div class="field">
+      <label>Taille LED <span class="value" id="led-size-val">1.00</span></label>
+      <input type="range" id="led-size" min="0.2" max="1" step="0.02" value="1">
+    </div>
+    <div class="field">
+      <label>Sombre entre LEDs <span class="value" id="led-gap-val">0.15</span></label>
+      <input type="range" id="led-gap" min="0" max="1" step="0.02" value="0.15">
+    </div>
+    <div class="field">
+      <label>Glow <span class="value" id="led-glow-val">0.34</span></label>
+      <input type="range" id="led-glow" min="0" max="1" step="0.02" value="0.34">
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Réalisme sphère</h2>
+    <div class="field">
+      <label>Atténuation bords <span class="value" id="realism-falloff-val">0.98</span></label>
+      <input type="range" id="realism-falloff" min="0" max="1.5" step="0.02" value="0.98">
+    </div>
+    <div class="field">
+      <label>Liseré (Fresnel) <span class="value" id="realism-rim-val">0.50</span></label>
+      <input type="range" id="realism-rim" min="0" max="1" step="0.02" value="0.50">
+    </div>
+    <div class="field">
+      <label>Reflet directionnel <span class="value" id="realism-spec-val">0.16</span></label>
+      <input type="range" id="realism-spec" min="0" max="1" step="0.02" value="0.16">
+    </div>
+    <div class="field">
+      <label>Angle lumière <span class="value" id="realism-angle-val">25°</span></label>
+      <input type="range" id="realism-angle" min="-180" max="180" step="5" value="25">
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Aperçu source</h2>
+    <div class="field">
+      <button class="btn" id="toggle-preview">Afficher la vidéo plate</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Capture</h2>
+    <div class="field">
+      <button class="btn primary" id="screenshot-btn">📸 Capturer (PNG)</button>
+    </div>
+    <div class="field">
+      <button class="btn" id="record-btn">⏺ Enregistrer (WebM)</button>
+    </div>
+  </div>
+</div>
+
+<div id="playback">
+  <button id="play-pause">▶</button>
+  <span class="time" id="time-current">0:00</span>
+  <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+  <span class="time" id="time-total">0:00</span>
+</div>
+
+<div id="source-preview">
+  <div id="source-preview-header">
+    <h2>Source (plate)</h2>
+    <button id="source-preview-close">×</button>
+  </div>
+  <canvas id="source-canvas" width="200" height="200"></canvas>
+  <div id="source-meta">—</div>
+</div>
+
+<div id="info">
+  <span id="fps">— FPS</span> · <span id="resolution">—</span>
+</div>
+
+<input type="file" id="file-input" accept="video/*">
+<div id="flash"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// --- Globals ---
+const container = document.getElementById('canvas-container');
+const video = document.createElement('video');
+video.crossOrigin = 'anonymous';
+video.playsInline = true;
+video.loop = true;
+video.muted = false;
+
+let scene, camera, renderer, controls;
+let sphereMesh = null;
+let videoTexture = null;
+let currentProjection = 'equirect';
+let currentShape = 'full';
+let currentCamera = 'outside';
+let autoRotateSpeed = 0;
+let fovValue = 180;
+let bgMode = 'gradient';
+let gradientTexture = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// UV adjustment
+const uvAdjust = {
+  offsetX: 0,
+  offsetY: 0,
+  scaleX: 1,
+  scaleY: 1,
+  rotation: 0,
+};
+
+// Source crop (in normalized 0–1 coords from each edge)
+const crop = {
+  left: 0,
+  right: 0.14,
+  top: 0,
+  bottom: 0.23,
+};
+
+// LED matrix simulation
+const led = {
+  enabled: true,
+  resolution: 408,  // # of LEDs in latitude direction (Y)
+  size: 1.0,        // 0..1, fraction of cell occupied by lit dot
+  gap: 0.15,        // panel gap darkness
+  glow: 0.34,       // bloom/glow boost
+};
+
+// 3D sphere realism
+const realism = {
+  falloff: 0.98,    // 0..1 LED dimming at glancing angles
+  rim: 0.50,        // 0..1 fresnel rim highlight
+  specular: 0.16,   // 0..1 directional specular
+  lightAngle: 25,   // degrees
+};
+let blackMode = 'opaque'; // opaque | transparent | emissive
+let blackThreshold = 0.05;
+
+// Source preview
+let sourcePreviewActive = false;
+const sourceCanvas = document.getElementById('source-canvas');
+const sourceCtx = sourceCanvas.getContext('2d');
+
+// --- Scene setup ---
+function initScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0a0a);
+
+  camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+  camera.position.set(0, 0, 4.5);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 0.05;
+  controls.maxDistance = 20;
+
+  // Subtle lights for non-emissive helpers (the sphere itself is emissive)
+  const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+  scene.add(ambient);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.5);
+  dir.position.set(2, 4, 3);
+  scene.add(dir);
+
+  setBackground(bgMode);
+
+  window.addEventListener('resize', onResize);
+  animate();
+}
+
+function createGradientTexture() {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  // Soft radial gradient: a warm-cool dark studio look
+  const grad = ctx.createRadialGradient(size * 0.5, size * 0.42, size * 0.05, size * 0.5, size * 0.55, size * 0.85);
+  grad.addColorStop(0, '#2a2c33');
+  grad.addColorStop(0.45, '#16181d');
+  grad.addColorStop(1, '#040406');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function setBackground(mode) {
+  bgMode = mode;
+  // Remove existing grid
+  const oldGrid = scene.getObjectByName('grid-helper');
+  if (oldGrid) scene.remove(oldGrid);
+
+  if (mode === 'gradient') {
+    if (!gradientTexture) gradientTexture = createGradientTexture();
+    scene.background = gradientTexture;
+    renderer.setClearAlpha(1);
+  } else if (mode === 'dark') {
+    scene.background = new THREE.Color(0x0a0a0a);
+    renderer.setClearAlpha(1);
+  } else if (mode === 'grid') {
+    scene.background = new THREE.Color(0x0a0a0a);
+    const grid = new THREE.GridHelper(10, 20, 0x303030, 0x1a1a1a);
+    grid.position.y = -1.2;
+    grid.name = 'grid-helper';
+    scene.add(grid);
+    renderer.setClearAlpha(1);
+  } else if (mode === 'transparent') {
+    scene.background = null;
+    renderer.setClearAlpha(0);
+  }
+}
+
+function buildSphereMesh() {
+  if (sphereMesh) {
+    scene.remove(sphereMesh);
+    sphereMesh.geometry.dispose();
+    sphereMesh.material.dispose();
+    sphereMesh = null;
+  }
+
+  if (!videoTexture) return;
+
+  let geometry;
+  const radius = 1;
+
+  // Shape determines geometry
+  if (currentShape === 'full') {
+    geometry = new THREE.SphereGeometry(radius, 96, 64);
+  } else if (currentShape === 'dome') {
+    geometry = new THREE.SphereGeometry(radius, 96, 32, 0, Math.PI * 2, 0, Math.PI / 2);
+  } else if (currentShape === 'globe') {
+    geometry = new THREE.SphereGeometry(radius, 96, 64);
+  } else if (currentShape === 'cylinder') {
+    geometry = new THREE.CylinderGeometry(radius, radius, radius * 1.5, 96, 1, true);
+  }
+
+  // Custom shader material so we can handle UV adjust + black handling cleanly
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: videoTexture },
+      uOffset: { value: new THREE.Vector2(uvAdjust.offsetX, uvAdjust.offsetY) },
+      uScale: { value: new THREE.Vector2(uvAdjust.scaleX, uvAdjust.scaleY) },
+      uRotation: { value: uvAdjust.rotation * Math.PI / 180 },
+      uBlackMode: { value: blackModeIndex() },
+      uThreshold: { value: blackThreshold },
+      uCropMin: { value: new THREE.Vector2(crop.left, crop.bottom) },
+      uCropMax: { value: new THREE.Vector2(1.0 - crop.right, 1.0 - crop.top) },
+      uLedOn: { value: led.enabled ? 1 : 0 },
+      uLedRes: { value: led.resolution },
+      uLedSize: { value: led.size },
+      uLedGap: { value: led.gap },
+      uLedGlow: { value: led.glow },
+      uFalloff: { value: realism.falloff },
+      uRim: { value: realism.rim },
+      uSpecular: { value: realism.specular },
+      uLightDir: { value: lightDirFromAngle(realism.lightAngle) },
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vNormal = normalize(normalMatrix * normal);
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      precision highp float;
+      uniform sampler2D uMap;
+      uniform vec2 uOffset;
+      uniform vec2 uScale;
+      uniform float uRotation;
+      uniform int uBlackMode;
+      uniform float uThreshold;
+      uniform vec2 uCropMin;
+      uniform vec2 uCropMax;
+      uniform int uLedOn;
+      uniform float uLedRes;
+      uniform float uLedSize;
+      uniform float uLedGap;
+      uniform float uLedGlow;
+      uniform float uFalloff;
+      uniform float uRim;
+      uniform float uSpecular;
+      uniform vec3 uLightDir;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // Transform UV around (0.5, 0.5)
+        vec2 uv = vUv - 0.5;
+        float c = cos(uRotation);
+        float s = sin(uRotation);
+        uv = mat2(c, -s, s, c) * uv;
+        uv = uv / uScale;
+        uv += 0.5;
+        uv += uOffset;
+
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+          if (uBlackMode == 1) discard;
+          gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+          return;
+        }
+
+        // LED matrix: quantize the sphere-surface UV (vUv) into a grid of cells,
+        // sample the texture at the center of each cell, and render a soft disc
+        // per cell. This makes LEDs sit on the sphere's surface, not the source.
+        vec3 rgb;
+        if (uLedOn == 1) {
+          // Grid resolution: vertical = uLedRes, horizontal = 2 * uLedRes (since
+          // equirect sphere UV is 2:1)
+          float resY = uLedRes;
+          float resX = uLedRes * 2.0;
+          vec2 cellId = floor(vec2(vUv.x * resX, vUv.y * resY));
+          vec2 cellCenter = (cellId + 0.5) / vec2(resX, resY);
+
+          // Source UV at the cell center, with crop + scale + offset + rotation
+          vec2 ccUv = cellCenter - 0.5;
+          ccUv = mat2(c, -s, s, c) * ccUv;
+          ccUv = ccUv / uScale;
+          ccUv += 0.5;
+          ccUv += uOffset;
+          if (ccUv.x < 0.0 || ccUv.x > 1.0 || ccUv.y < 0.0 || ccUv.y > 1.0) {
+            if (uBlackMode == 1) discard;
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+          vec2 srcUvLed = mix(uCropMin, uCropMax, ccUv);
+          vec4 ledCol = texture2D(uMap, srcUvLed);
+
+          // Position within the cell, in [-1, 1]
+          vec2 cellLocal = vec2(vUv.x * resX, vUv.y * resY) - cellId - 0.5;
+          cellLocal *= 2.0;
+          float d = length(cellLocal);
+
+          // Soft round LED with feather; uLedSize controls coverage
+          float ledMask = 1.0 - smoothstep(uLedSize * 0.8, uLedSize, d);
+
+          // Dark panel between LEDs
+          vec3 panel = vec3(0.0);
+          rgb = mix(panel, ledCol.rgb * (1.0 + uLedGlow), ledMask);
+          // Subtle bleed for off pixels onto neighbours
+          rgb += ledCol.rgb * ledMask * uLedGlow * 0.3;
+
+          float lumLed = max(max(ledCol.r, ledCol.g), ledCol.b);
+          if (uBlackMode == 1 && lumLed < uThreshold) discard;
+          else if (uBlackMode == 2 && lumLed < uThreshold) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+          // Apply darkness floor for unlit cells (panel)
+          rgb = mix(rgb, rgb * (1.0 - uLedGap), 1.0 - ledMask);
+
+          // --- 3D realism: edge falloff + fresnel rim + directional specular ---
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(vViewDir);
+          float NdotV = max(dot(N, V), 0.0);
+
+          // Glancing-angle attenuation (real LED spheres dim toward silhouette)
+          float falloff = mix(1.0, pow(NdotV, 1.2), uFalloff);
+          rgb *= falloff;
+
+          // Subtle rim highlight at the silhouette (looks like dome reflection)
+          float rim = pow(1.0 - NdotV, 3.0) * uRim;
+          rgb += vec3(0.18, 0.22, 0.30) * rim;
+
+          // Directional specular highlight on the dome
+          vec3 L = normalize(uLightDir);
+          vec3 H = normalize(L + V);
+          float spec = pow(max(dot(N, H), 0.0), 18.0) * uSpecular;
+          rgb += vec3(0.6, 0.7, 0.9) * spec;
+
+          gl_FragColor = vec4(rgb, 1.0);
+          return;
+        }
+
+        // Remap uv from [0,1] into the source crop region
+        vec2 srcUv = mix(uCropMin, uCropMax, uv);
+
+        vec4 col = texture2D(uMap, srcUv);
+        float lum = max(max(col.r, col.g), col.b);
+
+        if (uBlackMode == 1 && lum < uThreshold) {
+          discard;
+        } else if (uBlackMode == 2 && lum < uThreshold) {
+          gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+          return;
+        }
+
+        vec3 outRgb = col.rgb;
+        vec3 N2 = normalize(vNormal);
+        vec3 V2 = normalize(vViewDir);
+        float ndv = max(dot(N2, V2), 0.0);
+        outRgb *= mix(1.0, pow(ndv, 1.2), uFalloff);
+        outRgb += vec3(0.18, 0.22, 0.30) * pow(1.0 - ndv, 3.0) * uRim;
+        vec3 H2 = normalize(normalize(uLightDir) + V2);
+        outRgb += vec3(0.6, 0.7, 0.9) * pow(max(dot(N2, H2), 0.0), 18.0) * uSpecular;
+
+        gl_FragColor = vec4(outRgb, 1.0);
+      }
+    `,
+    side: THREE.DoubleSide,
+    transparent: blackMode === 'transparent',
+    toneMapped: false,
+  });
+
+  // For fisheye / flat / wrap we override UVs
+  if (currentShape !== 'cylinder') {
+    if (currentProjection === 'fisheye') {
+      applyFisheyeUVs(geometry, fovValue);
+    } else if (currentProjection === 'flat') {
+      applyFlatUVs(geometry);
+    } else if (currentProjection === 'wrap') {
+      applyWrapUVs(geometry);
+    }
+  }
+  // equirect: default UVs from SphereGeometry are already equirectangular
+
+  sphereMesh = new THREE.Mesh(geometry, material);
+
+  // Flip sphere inside-out for inside camera so video shows on inner surface
+  if (currentCamera === 'inside') {
+    sphereMesh.scale.x = -1;
+  }
+
+  // Add a subtle socket for "globe" shape
+  if (currentShape === 'globe') {
+    const socketGeo = new THREE.CylinderGeometry(0.3, 0.45, 0.25, 32);
+    const socketMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.4, roughness: 0.5 });
+    const socket = new THREE.Mesh(socketGeo, socketMat);
+    socket.position.y = -radius - 0.1;
+    sphereMesh.add(socket);
+  }
+
+  scene.add(sphereMesh);
+}
+
+function updateMaterialUniforms() {
+  if (!sphereMesh || !sphereMesh.material.uniforms) return;
+  const u = sphereMesh.material.uniforms;
+  u.uOffset.value.set(uvAdjust.offsetX, uvAdjust.offsetY);
+  u.uScale.value.set(uvAdjust.scaleX, uvAdjust.scaleY);
+  u.uRotation.value = uvAdjust.rotation * Math.PI / 180;
+  u.uBlackMode.value = blackModeIndex();
+  u.uThreshold.value = blackThreshold;
+  u.uCropMin.value.set(crop.left, crop.bottom);
+  u.uCropMax.value.set(1.0 - crop.right, 1.0 - crop.top);
+  u.uLedOn.value = led.enabled ? 1 : 0;
+  u.uLedRes.value = led.resolution;
+  u.uLedSize.value = led.size;
+  u.uLedGap.value = led.gap;
+  u.uLedGlow.value = led.glow;
+  u.uFalloff.value = realism.falloff;
+  u.uRim.value = realism.rim;
+  u.uSpecular.value = realism.specular;
+  u.uLightDir.value.copy(lightDirFromAngle(realism.lightAngle));
+}
+
+// Fisheye projection: map a circular fisheye image onto the sphere's surface.
+// FOV in degrees represents how much of the sphere the fisheye covers (180 = hemisphere).
+function applyFisheyeUVs(geometry, fovDeg) {
+  const pos = geometry.attributes.position;
+  const uvs = new Float32Array(pos.count * 2);
+  const fovRad = (fovDeg * Math.PI) / 180;
+  const halfFov = fovRad / 2;
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.sqrt(x*x + y*y + z*z);
+    // Angle from the +Y pole (top)
+    const theta = Math.acos(y / r); // 0 at top, PI at bottom
+    // Azimuth around Y
+    const phi = Math.atan2(z, x);
+
+    // Fisheye disk: radius in image = theta / halfFov
+    let rImg = theta / halfFov;
+    if (rImg > 1) rImg = 1;
+
+    const u = 0.5 + rImg * Math.cos(phi) * 0.5;
+    const v = 0.5 + rImg * Math.sin(phi) * 0.5;
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+// Wrap projection: square video wrapped to cover entire sphere (no poles distortion bias)
+// Useful for square videos designed to "wrap" the sphere uniformly.
+function applyWrapUVs(geometry) {
+  const pos = geometry.attributes.position;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.sqrt(x*x + y*y + z*z);
+    const theta = Math.acos(y / r); // 0 top → PI bottom
+    const phi = Math.atan2(z, x);
+    // Map sphere → square via equal-area-ish projection
+    // U from phi, V from theta but both scaled so square fits whole sphere
+    const u = (phi + Math.PI) / (2 * Math.PI);
+    const v = 1.0 - theta / Math.PI;
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+function blackModeIndex() {
+  return blackMode === 'opaque' ? 0 : blackMode === 'transparent' ? 1 : 2;
+}
+
+function lightDirFromAngle(deg) {
+  const r = deg * Math.PI / 180;
+  // Light "above and around" - rotates in XY plane, fixed positive Z
+  return new THREE.Vector3(Math.sin(r), Math.cos(r), 0.6).normalize();
+}
+
+// Flat projection: just project the flat video onto the front-facing hemisphere
+function applyFlatUVs(geometry) {
+  const pos = geometry.attributes.position;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    // Project from +Z direction
+    const u = (x + 1) / 2;
+    const v = (y + 1) / 2;
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+// --- Video loading ---
+function loadVideoFile(file) {
+  const url = URL.createObjectURL(file);
+  video.src = url;
+  video.load();
+  video.addEventListener('loadedmetadata', onVideoReady, { once: true });
+
+  document.getElementById('empty-state').classList.add('hidden');
+  document.getElementById('playback').classList.add('visible');
+  document.getElementById('filename-field').style.display = 'block';
+  document.getElementById('filename').textContent = file.name;
+  document.getElementById('resolution').textContent = '…';
+}
+
+function onVideoReady() {
+  videoTexture = new THREE.VideoTexture(video);
+  videoTexture.colorSpace = THREE.SRGBColorSpace;
+  videoTexture.minFilter = THREE.LinearFilter;
+  videoTexture.magFilter = THREE.LinearFilter;
+  videoTexture.generateMipmaps = false;
+
+  const ratio = video.videoWidth / video.videoHeight;
+  const ratioStr = ratio > 1.9 ? '2:1 (équirect)' : Math.abs(ratio - 1) < 0.05 ? '1:1 (carré)' : ratio.toFixed(2) + ':1';
+  document.getElementById('resolution').textContent = `${video.videoWidth}×${video.videoHeight} · ${ratioStr}`;
+  document.getElementById('source-meta').textContent = `${video.videoWidth}×${video.videoHeight} · ${ratioStr}`;
+
+  // Auto-suggest fisheye for square videos
+  if (Math.abs(ratio - 1) < 0.1) {
+    // Default to wrap for square; user can switch
+    const fisheyeBtn = document.querySelector('#projection-toggle button[data-mode="fisheye"]');
+    if (fisheyeBtn && !fisheyeBtn.dataset.notified) {
+      fisheyeBtn.dataset.notified = '1';
+    }
+  }
+  document.getElementById('time-total').textContent = formatTime(video.duration);
+
+  // Size the source preview canvas to the video aspect
+  const maxDim = 200;
+  if (ratio >= 1) {
+    sourceCanvas.style.width = maxDim + 'px';
+    sourceCanvas.style.height = (maxDim / ratio) + 'px';
+  } else {
+    sourceCanvas.style.width = (maxDim * ratio) + 'px';
+    sourceCanvas.style.height = maxDim + 'px';
+  }
+  sourceCanvas.width = video.videoWidth;
+  sourceCanvas.height = video.videoHeight;
+
+  buildSphereMesh();
+  video.play().catch(() => {/* user gesture might be needed */});
+  document.getElementById('play-pause').textContent = '⏸';
+}
+
+// --- UI ---
+function setupUI() {
+  // File open
+  const fileInput = document.getElementById('file-input');
+  const openBtn = document.getElementById('open-btn');
+  const emptyBtn = document.getElementById('empty-btn');
+  openBtn.addEventListener('click', () => fileInput.click());
+  emptyBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) loadVideoFile(e.target.files[0]);
+  });
+
+  // Drag & drop
+  const dropZone = document.getElementById('drop-zone');
+  let dragCounter = 0;
+  window.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragCounter++;
+    dropZone.classList.add('active');
+  });
+  window.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dragCounter--;
+    if (dragCounter <= 0) dropZone.classList.remove('active');
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    dropZone.classList.remove('active');
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('video/')) loadVideoFile(file);
+  });
+
+  // Projection toggle
+  document.getElementById('projection-toggle').addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#projection-toggle button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    currentProjection = e.target.dataset.mode;
+    document.getElementById('fov-field').style.display = currentProjection === 'fisheye' ? 'block' : 'none';
+    buildSphereMesh();
+  });
+
+  // FOV
+  const fovSlider = document.getElementById('fov');
+  const fovVal = document.getElementById('fov-val');
+  fovSlider.addEventListener('input', () => {
+    fovValue = parseFloat(fovSlider.value);
+    fovVal.textContent = fovValue + '°';
+    if (currentProjection === 'fisheye') buildSphereMesh();
+  });
+
+  // Shape
+  document.getElementById('screen-shape').addEventListener('change', (e) => {
+    currentShape = e.target.value;
+    buildSphereMesh();
+  });
+
+  // Camera
+  document.getElementById('camera-toggle').addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#camera-toggle button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    currentCamera = e.target.dataset.cam;
+    if (currentCamera === 'inside') {
+      camera.position.set(0, 0, 0.01);
+      controls.minDistance = 0.01;
+      controls.maxDistance = 0.99;
+    } else {
+      camera.position.set(0, 0, 4.5);
+      controls.minDistance = 0.05;
+      controls.maxDistance = 20;
+    }
+    buildSphereMesh();
+  });
+
+  // Rotation
+  const rotSlider = document.getElementById('rotation');
+  const rotVal = document.getElementById('rot-val');
+  rotSlider.addEventListener('input', () => {
+    autoRotateSpeed = parseFloat(rotSlider.value);
+    rotVal.textContent = autoRotateSpeed.toFixed(1);
+  });
+
+  // Background
+  document.getElementById('bg-toggle').addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#bg-toggle button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    setBackground(e.target.dataset.bg);
+  });
+
+  // UV adjustment
+  function bindSlider(id, valId, suffix, key, mapFn) {
+    const slider = document.getElementById(id);
+    const valEl = document.getElementById(valId);
+    slider.addEventListener('input', () => {
+      const v = parseFloat(slider.value);
+      uvAdjust[key] = v;
+      valEl.textContent = (mapFn ? mapFn(v) : v.toFixed(2)) + suffix;
+      updateMaterialUniforms();
+    });
+  }
+  bindSlider('offsetx', 'offsetx-val', '', 'offsetX');
+  bindSlider('offsety', 'offsety-val', '', 'offsetY');
+  bindSlider('scalex', 'scalex-val', '×', 'scaleX');
+  bindSlider('scaley', 'scaley-val', '×', 'scaleY');
+  bindSlider('texrot', 'texrot-val', '°', 'rotation', v => v.toFixed(0));
+
+  // Crop sliders
+  function bindCrop(id, valId, key) {
+    const slider = document.getElementById(id);
+    const valEl = document.getElementById(valId);
+    slider.addEventListener('input', () => {
+      crop[key] = parseFloat(slider.value);
+      valEl.textContent = Math.round(crop[key] * 100) + '%';
+      updateMaterialUniforms();
+    });
+  }
+  bindCrop('crop-left', 'crop-left-val', 'left');
+  bindCrop('crop-right', 'crop-right-val', 'right');
+  bindCrop('crop-top', 'crop-top-val', 'top');
+  bindCrop('crop-bottom', 'crop-bottom-val', 'bottom');
+  // LED toggle and sliders
+  document.getElementById('led-toggle').addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#led-toggle button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    led.enabled = e.target.dataset.led === 'on';
+    updateMaterialUniforms();
+  });
+  function bindLed(id, valId, key, fmt) {
+    const slider = document.getElementById(id);
+    const valEl = document.getElementById(valId);
+    slider.addEventListener('input', () => {
+      led[key] = parseFloat(slider.value);
+      valEl.textContent = fmt ? fmt(led[key]) : led[key].toFixed(2);
+      updateMaterialUniforms();
+    });
+  }
+  bindLed('led-res', 'led-res-val', 'resolution', v => Math.round(v));
+  bindLed('led-size', 'led-size-val', 'size');
+  bindLed('led-gap', 'led-gap-val', 'gap');
+  bindLed('led-glow', 'led-glow-val', 'glow');
+
+  // Realism sliders
+  function bindRealism(id, valId, key, fmt) {
+    const slider = document.getElementById(id);
+    const valEl = document.getElementById(valId);
+    slider.addEventListener('input', () => {
+      realism[key] = parseFloat(slider.value);
+      valEl.textContent = fmt ? fmt(realism[key]) : realism[key].toFixed(2);
+      updateMaterialUniforms();
+    });
+  }
+  bindRealism('realism-falloff', 'realism-falloff-val', 'falloff');
+  bindRealism('realism-rim', 'realism-rim-val', 'rim');
+  bindRealism('realism-spec', 'realism-spec-val', 'specular');
+  bindRealism('realism-angle', 'realism-angle-val', 'lightAngle', v => v.toFixed(0) + '°');
+
+  const defaultCrop = { left: 0, right: 0.14, top: 0, bottom: 0.23 };
+  document.getElementById('reset-crop').addEventListener('click', () => {
+    Object.assign(crop, defaultCrop);
+    for (const k of ['left','right','top','bottom']) {
+      document.getElementById('crop-' + k).value = crop[k];
+      document.getElementById('crop-' + k + '-val').textContent = Math.round(crop[k] * 100) + '%';
+    }
+    updateMaterialUniforms();
+  });
+
+  // Black mode
+  document.getElementById('black-toggle').addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#black-toggle button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    blackMode = e.target.dataset.mode;
+    buildSphereMesh(); // material flags change → rebuild
+  });
+
+  // Threshold
+  const thresholdSlider = document.getElementById('threshold');
+  const thresholdVal = document.getElementById('threshold-val');
+  thresholdSlider.addEventListener('input', () => {
+    blackThreshold = parseFloat(thresholdSlider.value);
+    thresholdVal.textContent = blackThreshold.toFixed(2);
+    updateMaterialUniforms();
+  });
+
+  // Source preview toggle
+  const togglePreviewBtn = document.getElementById('toggle-preview');
+  const sourcePreview = document.getElementById('source-preview');
+  togglePreviewBtn.addEventListener('click', () => {
+    sourcePreviewActive = !sourcePreviewActive;
+    sourcePreview.classList.toggle('visible', sourcePreviewActive);
+    togglePreviewBtn.textContent = sourcePreviewActive ? 'Masquer la vidéo plate' : 'Afficher la vidéo plate';
+  });
+  document.getElementById('source-preview-close').addEventListener('click', () => {
+    sourcePreviewActive = false;
+    sourcePreview.classList.remove('visible');
+    togglePreviewBtn.textContent = 'Afficher la vidéo plate';
+  });
+
+  // Screenshot
+  document.getElementById('screenshot-btn').addEventListener('click', takeScreenshot);
+
+  // Record
+  document.getElementById('record-btn').addEventListener('click', toggleRecording);
+
+  // Playback
+  const playPauseBtn = document.getElementById('play-pause');
+  playPauseBtn.addEventListener('click', () => {
+    if (video.paused) {
+      video.play();
+      playPauseBtn.textContent = '⏸';
+    } else {
+      video.pause();
+      playPauseBtn.textContent = '▶';
+    }
+  });
+
+  const seek = document.getElementById('seek');
+  seek.addEventListener('input', () => {
+    if (video.duration) {
+      video.currentTime = (seek.value / 1000) * video.duration;
+    }
+  });
+}
+
+function takeScreenshot() {
+  // Flash
+  const flash = document.getElementById('flash');
+  flash.classList.add('active');
+  setTimeout(() => flash.classList.remove('active'), 100);
+
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  a.download = `sphere-${stamp}.png`;
+  a.href = url;
+  a.click();
+}
+
+function toggleRecording() {
+  const btn = document.getElementById('record-btn');
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+    btn.textContent = '⏺ Enregistrer (WebM)';
+    btn.style.background = '';
+    return;
+  }
+  const stream = renderer.domElement.captureStream(60);
+  recordedChunks = [];
+  try {
+    mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 8_000_000 });
+  } catch (e) {
+    mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+  }
+  mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(recordedChunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    a.download = `sphere-${stamp}.webm`;
+    a.href = url;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  mediaRecorder.start();
+  btn.textContent = '⏹ Arrêter (rec)';
+  btn.style.background = '#ef4444';
+  btn.style.color = '#fff';
+}
+
+function formatTime(s) {
+  if (!isFinite(s)) return '0:00';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${sec.toString().padStart(2, '0')}`;
+}
+
+function onResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+// --- Animation loop ---
+let lastTime = performance.now();
+let frameCount = 0;
+let fpsAcc = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const now = performance.now();
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+  fpsAcc += dt;
+  frameCount++;
+  if (fpsAcc >= 0.5) {
+    document.getElementById('fps').textContent = Math.round(frameCount / fpsAcc) + ' FPS';
+    frameCount = 0;
+    fpsAcc = 0;
+  }
+
+  if (sphereMesh && autoRotateSpeed !== 0) {
+    sphereMesh.rotation.y += autoRotateSpeed * dt;
+  }
+
+  controls.update();
+
+  // Source preview
+  if (sourcePreviewActive && video.readyState >= 2) {
+    const cw = sourceCanvas.width;
+    const ch = sourceCanvas.height;
+    sourceCtx.drawImage(video, 0, 0, cw, ch);
+
+    // Dim the cropped-out edges
+    sourceCtx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    if (crop.left > 0) sourceCtx.fillRect(0, 0, cw * crop.left, ch);
+    if (crop.right > 0) sourceCtx.fillRect(cw * (1 - crop.right), 0, cw * crop.right, ch);
+    if (crop.top > 0) sourceCtx.fillRect(0, 0, cw, ch * crop.top);
+    if (crop.bottom > 0) sourceCtx.fillRect(0, ch * (1 - crop.bottom), cw, ch * crop.bottom);
+
+    // Draw crop rectangle outline
+    if (crop.left || crop.right || crop.top || crop.bottom) {
+      sourceCtx.strokeStyle = '#6ee7b7';
+      sourceCtx.lineWidth = Math.max(2, cw / 200);
+      sourceCtx.strokeRect(
+        cw * crop.left,
+        ch * crop.top,
+        cw * (1 - crop.left - crop.right),
+        ch * (1 - crop.top - crop.bottom)
+      );
+    }
+  }
+
+  // Update seek bar
+  if (video.duration) {
+    const seek = document.getElementById('seek');
+    if (document.activeElement !== seek) {
+      seek.value = (video.currentTime / video.duration) * 1000;
+    }
+    document.getElementById('time-current').textContent = formatTime(video.currentTime);
+  }
+
+  renderer.render(scene, camera);
+}
+
+// --- Init ---
+initScene();
+setupUI();
+</script>
+
+</body>
+</html>
