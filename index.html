@@ -458,6 +458,14 @@
         <button data-floor="on" class="active">On</button>
       </div>
     </div>
+    <div class="field">
+      <label>Hauteur grille <span class="value" id="floor-y-val">-1.05</span></label>
+      <input type="range" id="floor-y" min="-3" max="1" step="0.05" value="-1.05">
+    </div>
+    <div class="field">
+      <label>Échelle grille <span class="value" id="floor-scale-val">1.00×</span></label>
+      <input type="range" id="floor-scale" min="0.2" max="5" step="0.05" value="1">
+    </div>
   </div>
 
   <div class="section">
@@ -674,6 +682,7 @@ function createFloorGrid() {
       uFadeStart: { value: 2.5 },
       uFadeEnd: { value: 11.0 },
       uOpacity: { value: 0.85 },
+      uScale: { value: 1.0 },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -690,6 +699,7 @@ function createFloorGrid() {
       uniform float uFadeStart;
       uniform float uFadeEnd;
       uniform float uOpacity;
+      uniform float uScale;
       varying vec3 vWorldPos;
 
       // Anti-aliased grid line using screen-space derivatives.
@@ -702,8 +712,8 @@ function createFloorGrid() {
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float minor = gridLine(p, 1.0);
-        float major = gridLine(p, 0.1);
+        float minor = gridLine(p, 1.0 / uScale);
+        float major = gridLine(p, 0.1 / uScale);
 
         // Major lines override minor
         vec3 color = mix(uMinor, uMajor, major);
@@ -1256,6 +1266,24 @@ function setupUI() {
     floorEnabled = e.target.dataset.floor === 'on';
     if (floorEnabled && !scene.getObjectByName('floor-grid')) scene.add(floorGrid);
     else if (!floorEnabled) scene.remove(floorGrid);
+  });
+
+  // Floor height
+  const floorYSlider = document.getElementById('floor-y');
+  const floorYVal = document.getElementById('floor-y-val');
+  floorYSlider.addEventListener('input', () => {
+    const v = parseFloat(floorYSlider.value);
+    floorYVal.textContent = v.toFixed(2);
+    if (floorGrid) floorGrid.position.y = v;
+  });
+
+  // Floor scale
+  const floorScaleSlider = document.getElementById('floor-scale');
+  const floorScaleVal = document.getElementById('floor-scale-val');
+  floorScaleSlider.addEventListener('input', () => {
+    const v = parseFloat(floorScaleSlider.value);
+    floorScaleVal.textContent = v.toFixed(2) + '×';
+    if (floorGrid) floorGrid.material.uniforms.uScale.value = v;
   });
 
   // UV adjustment
