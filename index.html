@@ -451,6 +451,13 @@
         <button data-bg="transparent">Transparent</button>
       </div>
     </div>
+    <div class="field">
+      <label>Grille au sol</label>
+      <div class="toggle-group" id="floor-toggle">
+        <button data-floor="off">Off</button>
+        <button data-floor="on" class="active">On</button>
+      </div>
+    </div>
   </div>
 
   <div class="section">
@@ -572,6 +579,8 @@ let autoRotateSpeed = 0;
 let fovValue = 180;
 let bgMode = 'gradient';
 let gradientTexture = null;
+let floorGrid = null;
+let floorEnabled = true;
 let mediaRecorder = null;
 let recordedChunks = [];
 
@@ -645,8 +654,81 @@ function initScene() {
 
   setBackground(bgMode);
 
+  floorGrid = createFloorGrid();
+  if (floorEnabled) scene.add(floorGrid);
+
   window.addEventListener('resize', onResize);
   animate();
+}
+
+function createFloorGrid() {
+  const size = 60;
+  const geo = new THREE.PlaneGeometry(size, size, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+
+  const mat = new THREE.ShaderMaterial({
+    extensions: { derivatives: true },
+    uniforms: {
+      uMinor: { value: new THREE.Color(0x3a3a44) },
+      uMajor: { value: new THREE.Color(0x6c6c7c) },
+      uFadeStart: { value: 3.5 },
+      uFadeEnd: { value: 12.0 },
+      uOpacity: { value: 0.55 },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      #extension GL_OES_standard_derivatives : enable
+      precision highp float;
+      uniform vec3 uMinor;
+      uniform vec3 uMajor;
+      uniform float uFadeStart;
+      uniform float uFadeEnd;
+      uniform float uOpacity;
+      varying vec3 vWorldPos;
+
+      // Anti-aliased grid line using screen-space derivatives.
+      // scale = lines per unit (1.0 = every 1 unit, 0.1 = every 10 units).
+      float gridLine(vec2 p, float scale) {
+        vec2 sp = p * scale;
+        vec2 g = abs(fract(sp - 0.5) - 0.5) / max(fwidth(sp), vec2(0.00001));
+        return 1.0 - min(min(g.x, g.y), 1.0);
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float minor = gridLine(p, 1.0);
+        float major = gridLine(p, 0.1);
+
+        // Major lines override minor
+        vec3 color = mix(uMinor, uMajor, major);
+        float alpha = max(minor * 0.55, major) * uOpacity;
+
+        // Radial fade so the grid melts into the background
+        float dist = length(p);
+        float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, dist);
+        alpha *= fade;
+
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(color, alpha);
+      }
+    `,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = -1.05;
+  mesh.name = 'floor-grid';
+  mesh.renderOrder = -1;
+  return mesh;
 }
 
 function createGradientTexture() {
@@ -1165,6 +1247,16 @@ function setupUI() {
     document.querySelectorAll('#bg-toggle button').forEach(b => b.classList.remove('active'));
     e.target.classList.add('active');
     setBackground(e.target.dataset.bg);
+  });
+
+  // Floor grid toggle
+  document.getElementById('floor-toggle').addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#floor-toggle button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    floorEnabled = e.target.dataset.floor === 'on';
+    if (floorEnabled && !scene.getObjectByName('floor-grid')) scene.add(floorGrid);
+    else if (!floorEnabled) scene.remove(floorGrid);
   });
 
   // UV adjustment
